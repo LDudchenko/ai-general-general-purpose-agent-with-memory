@@ -23,7 +23,7 @@ class StoreMemoryTool(BaseTool):
 
     @property
     def name(self) -> str:
-        return "long_term_memory"
+        return "store_long_term_memory"
 
     @property
     def description(self) -> str:
