@@ -82,13 +82,14 @@ class LongTermMemoryStore:
         memories.updated_at = datetime.now()
         json_memories = memories.model_dump_json()
         memories_bytes = json_memories.encode('utf-8')
-        client.files.upload(url=file_path, file=memories_bytes)
+        await client.files.upload(url=file_path, file=memories_bytes)
         self.cache[str(file_path)] = memories
 
 
     async def add_memory(self, api_key: str, content: str, importance: float, category: str, topics: list[str]) -> str:
         """Add a new memory to storage."""
         memories = await self._load_memories(api_key)
+        print(f"Loaded memories: {[memory.data for memory in memories.memories]}")
         embedding = self.model.encode([content])[0].tolist()
         memory = Memory(
             embedding=embedding,
@@ -117,8 +118,9 @@ class LongTermMemoryStore:
             List of MemoryData objects (without embeddings)
         """
         collection: MemoryCollection = await self._load_memories(api_key)
+        print(f"Loaded memories: {[memory.data for memory in collection.memories]}")
         memories = collection.memories
-        if not collection:
+        if not memories:
             return []
         if self._needs_deduplication(collection):
             await self._deduplicate_and_save(api_key, collection)
@@ -155,13 +157,15 @@ class LongTermMemoryStore:
 
     def _needs_deduplication(self, collection: MemoryCollection) -> bool:
         """Check if deduplication is needed (>24 hours since last deduplication)."""
-        if len(collection.memories) > 10 and (datetime.now(UTC) - collection.last_deduplicated_at) >  timedelta(hours=self.DEDUP_INTERVAL_HOURS):
+        if len(collection.memories) <= 10:
+            return False
+
+        if collection.last_deduplicated_at is None:
             return True
 
-        if len(collection.memories) > 10 and not(collection.last_deduplicated_at):
-            return True
-
-        return False
+        return (datetime.now(UTC) - collection.last_deduplicated_at) > timedelta(
+            hours=self.DEDUP_INTERVAL_HOURS
+        )
 
     async def _deduplicate_and_save(self, api_key: str, collection: MemoryCollection) -> MemoryCollection:
         """
@@ -173,11 +177,7 @@ class LongTermMemoryStore:
         collection.last_deduplicated_at = datetime.now(UTC)
         await self._save_memories(api_key, collection)
         return collection
-        #TODO:
-        # 1. Make fast deduplication (need to implement)
-        # 2. Update last_deduplicated_at as now
-        # 3. Save deduplicated memories
-        # 4. Return deduplicated collection
+
 
     def _deduplicate_fast(self, memories: list[Memory]) -> list[Memory]:
         """
@@ -188,6 +188,7 @@ class LongTermMemoryStore:
         - Mark duplicates based on similarity threshold (cosine similarity > 0.75)
         - Keep memory with higher importance
         """
+        print(f"Deduplication process started: {memories}")
         if len(memories) <= 1:
             return memories
 
@@ -229,6 +230,7 @@ class LongTermMemoryStore:
                     removed.add(i)
                     break
 
+        print(f"Removed memories: {memories}")
         return [m for idx, m in enumerate(memories) if idx not in removed]
 
     async def delete_all_memories(self, api_key: str) -> str:
