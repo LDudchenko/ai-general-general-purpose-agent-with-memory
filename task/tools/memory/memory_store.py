@@ -82,7 +82,7 @@ class LongTermMemoryStore:
         memories.updated_at = datetime.now()
         json_memories = memories.model_dump_json()
         memories_bytes = json_memories.encode('utf-8')
-        client.files.upload(url = file_path, file_bytes = memories_bytes)
+        client.files.upload(url=file_path, file=memories_bytes)
         self.cache[str(file_path)] = memories
 
 
@@ -94,7 +94,7 @@ class LongTermMemoryStore:
             embedding=embedding,
             data=MemoryData(id=int(datetime.now(UTC).timestamp()), topics=topics, importance=importance,content=content, category=category)
         )
-        memories.append(memory)
+        memories.memories.append(memory)
         await self._save_memories(api_key, memories)
         return "Content was saved successfully"
         #TODO:
@@ -191,13 +191,11 @@ class LongTermMemoryStore:
         if len(memories) <= 1:
             return memories
 
-        # --- 1. Build embedding matrix ---
         vectors = np.array(
             [m.embedding for m in memories],
             dtype="float32"
         )
 
-        # --- 2. Normalize for cosine similarity ---
         faiss.normalize_L2(vectors)
 
         d = vectors.shape[1]
@@ -205,12 +203,10 @@ class LongTermMemoryStore:
         index.add(vectors)
 
         n = len(memories)
-        k = min(10, n)  # local neighborhood search
+        k = min(10, n)
 
-        # --- 3. Batch search (n queries against index) ---
         scores, neighbors = index.search(vectors, k)
 
-        # --- 4. Deduplication logic ---
         removed = set()
 
         for i in range(n):
